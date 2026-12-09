@@ -39,6 +39,16 @@ The codebase of the project is constructed by two git repositories, [JcihitachiH
 
 To add an entity, you should first make sure the functionality of the entity to be added is supported by the official Hitachi app, meaning that it shows on or is controllable by the app.
 
-Then, navigate to LibJciHitachi and check if the functionality is in the `STATUS_DICT` variable in [JciHitachi/model.py](https://github.com/qqaatw/LibJciHitachi/blob/master/JciHitachi/model.py/). If so, this functionality/status is already supported by the backend. You could then create a new entity by copying other existing entities in the corresponding `.py` file as a template and access its status value using `self.hass.data[DOMAIN][UPDATED_DATA][self._thing.name].status_name` in JciHitachiHA.
+Look up the field under the device type in the backend’s
+[`STATUS_DICT`](https://github.com/qqaatw/LibJciHitachi/blob/1.7.2/JciHitachi/model.py).
+The integration requests status with `legacy=True`, so check the field’s
+`legacy_name`. For example, the dehumidifier field `IndoorHumidity` is exposed
+as `indoor_humidity`.
 
-Otherwise, (Under construction.)
+See [the indoor humidity sensor](custom_components/jcihitachi_tw/sensor.py)
+for a working example. It looks up the device in `UPDATED_DATA` with
+`.get(self._thing.name)` and returns `None` when there is no status or the
+field reports `"unsupported"`. Register the entity in the setup branch for
+the device type that supplies the field.
+
+If the backend does not expose the field yet, it needs support in LibJciHitachi before the integration can use it.
