@@ -11,6 +11,30 @@ from . import API, COORDINATOR, DOMAIN, UPDATED_DATA, JciHitachiEntity
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def _is_int(value):
+    """Return True if value is an int and not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_valid_humidity(value):
+    """Return True if value is a valid integer humidity percentage (0-100)."""
+    return _is_int(value) and 0 <= value <= 100
+
+
+def _has_ac_indoor_humidity(thing, updated_data):
+    """Return True if an AC reports a valid integer IndoorHumidity value (0-100)."""
+    status_code = getattr(thing, "status_code", None)
+    status_dict = getattr(status_code, "status", None)
+    if isinstance(status_dict, dict):
+        if _is_valid_humidity(status_dict.get("IndoorHumidity")):
+            return True
+    if isinstance(updated_data, dict):
+        initial_status = updated_data.get(thing.name)
+        if initial_status is not None:
+            return _is_valid_humidity(getattr(initial_status, "IndoorHumidity", None))
+    return False
+
 ODOR_LEVEL_LOW = "Low"
 ODOR_LEVEL_MIDDLE = "Middle"
 ODOR_LEVEL_HIGH = "High"
@@ -27,12 +51,16 @@ async def _async_setup(hass, async_add):
 
     for thing in api.things.values():
         if thing.type == "AC":
-            async_add(
-                [JciHitachiPowerConsumptionSensorEntity(thing, coordinator),
-                 JciHitachiMonthlyPowerConsumptionSensorEntity(thing, coordinator),
-                 JciHitachiMonthIndicatorSensorEntity(thing, coordinator),
-                 ],
-                update_before_add=True)
+            entities = [
+                JciHitachiPowerConsumptionSensorEntity(thing, coordinator),
+                JciHitachiMonthlyPowerConsumptionSensorEntity(thing, coordinator),
+                JciHitachiMonthIndicatorSensorEntity(thing, coordinator),
+            ]
+            if _has_ac_indoor_humidity(thing, hass.data[DOMAIN].get(UPDATED_DATA)):
+                entities.append(
+                    JciHitachiACIndoorHumiditySensorEntity(thing, coordinator)
+                )
+            async_add(entities, update_before_add=True)
         elif thing.type == "DH":
             async_add(
                 [JciHitachiIndoorHumiditySensorEntity(thing, coordinator),
@@ -85,6 +113,47 @@ class JciHitachiIndoorHumiditySensorEntity(JciHitachiEntity, SensorEntity):
     def native_unit_of_measurement(self):
         """Return the unit of measurement."""
         return PERCENTAGE
+
+    @property
+    def unique_id(self):
+        return f"{self._thing.gateway_mac_address}_indoor_humidity_sensor"
+
+
+class JciHitachiACIndoorHumiditySensorEntity(JciHitachiEntity, SensorEntity):
+    """Indoor humidity sensor for air conditioners reporting IndoorHumidity."""
+
+    def __init__(self, thing, coordinator):
+        super().__init__(thing, coordinator)
+
+    @property
+    def name(self):
+        """Return the name of the entity."""
+        return f"{self._thing.name} Indoor Humidity"
+
+    @property
+    def native_value(self):
+        """Return the indoor humidity."""
+        status = self.hass.data[DOMAIN][UPDATED_DATA].get(self._thing.name, None)
+        if status:
+            humidity = getattr(status, "IndoorHumidity", None)
+            if _is_valid_humidity(humidity):
+                return humidity
+        return None
+
+    @property
+    def device_class(self):
+        """Return the device class."""
+        return SensorDeviceClass.HUMIDITY
+
+    @property
+    def native_unit_of_measurement(self):
+        """Return the unit of measurement."""
+        return PERCENTAGE
+
+    @property
+    def state_class(self):
+        """Return the state class."""
+        return SensorStateClass.MEASUREMENT
 
     @property
     def unique_id(self):
